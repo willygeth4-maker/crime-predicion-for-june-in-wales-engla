@@ -13,7 +13,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-BASE_DIR = r"C:\Users\WALA ABDALLAH\Desktop\contacts\CRIME PREDICION"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 RESULTS_PATH = os.path.join(BASE_DIR, "June_Prediction_Results.csv")
 COORDINATES_PATH = os.path.join(BASE_DIR, "Crime_Data_With_Coordinates.csv")
@@ -26,7 +26,7 @@ all_images = []
 for root, dirs, files in os.walk(BASE_DIR):
     dirs[:] = [
         d for d in dirs
-        if d.lower() not in ["lib", "scripts", "__pycache__", ".venv"]
+        if d.lower() not in ["lib", "scripts", "__pycache__", ".venv", ".git"]
     ]
 
     for filename in files:
@@ -111,28 +111,30 @@ else:
     .stApp {
         background-color: #101827;
     }
+    h1, h2, h3, h4, p, label, span {
+        color: white;
+    }
     </style>
     """, unsafe_allow_html=True)
 
-    st.warning(
-        "No background image found. Place your image inside the project folder."
-    )
+    st.warning("No background image found. Check that wale.webp.webp is in the project folder.")
 
 st.title("UK Crime Analysis and Prediction")
-
-st.caption(
-    "England and Wales s|"
-)
+st.caption("England and Wales | June Crime Prediction")
 
 if not os.path.exists(RESULTS_PATH):
     st.error("Prediction results file not found.")
     st.code(RESULTS_PATH)
     st.stop()
 
-results = pd.read_csv(
-    RESULTS_PATH,
-    dtype={"LSOA code": str}
-)
+try:
+    results = pd.read_csv(
+        RESULTS_PATH,
+        dtype={"LSOA code": str}
+    )
+except Exception as e:
+    st.error(f"Could not read prediction results: {e}")
+    st.stop()
 
 required_columns = [
     "LSOA code",
@@ -142,10 +144,7 @@ required_columns = [
     "Difference"
 ]
 
-missing = [
-    col for col in required_columns
-    if col not in results.columns
-]
+missing = [col for col in required_columns if col not in results.columns]
 
 if missing:
     st.error(f"Missing columns: {missing}")
@@ -156,21 +155,17 @@ for col in [
     "Actual_Crime_Count",
     "Difference"
 ]:
-    results[col] = pd.to_numeric(
-        results[col],
-        errors="coerce"
-    )
+    results[col] = pd.to_numeric(results[col], errors="coerce")
 
 results = results.dropna(
-    subset=[
-        "Predicted_Crime_Count",
-        "Actual_Crime_Count"
-    ]
-)
+    subset=["Predicted_Crime_Count", "Actual_Crime_Count"]
+).copy()
 
-results["LSOA code"] = (
-    results["LSOA code"].astype(str).str.strip()
-)
+results["LSOA code"] = results["LSOA code"].astype(str).str.strip()
+
+if results.empty:
+    st.error("No valid prediction records were found.")
+    st.stop()
 
 total_predicted = results["Predicted_Crime_Count"].sum()
 total_actual = results["Actual_Crime_Count"].sum()
@@ -200,6 +195,7 @@ st.dataframe(
     use_container_width=True,
     hide_index=True
 )
+
 st.header("June Crime Prediction Table")
 
 june_table = results[
@@ -211,17 +207,9 @@ june_table = results[
     ]
 ].copy()
 
-june_table["Predicted_Crime_Count"] = (
-    june_table["Predicted_Crime_Count"].round().astype(int)
-)
-
-june_table["Actual_Crime_Count"] = (
-    june_table["Actual_Crime_Count"].round().astype(int)
-)
-
-june_table["Difference"] = (
-    june_table["Difference"].round().astype(int)
-)
+june_table["Predicted_Crime_Count"] = june_table["Predicted_Crime_Count"].round().astype(int)
+june_table["Actual_Crime_Count"] = june_table["Actual_Crime_Count"].round().astype(int)
+june_table["Difference"] = june_table["Difference"].round().astype("Int64")
 
 june_table = june_table.sort_values(
     by="Predicted_Crime_Count",
@@ -240,6 +228,7 @@ st.dataframe(
     use_container_width=True,
     hide_index=True
 )
+
 st.header("Geographical Crime Prediction")
 
 if not os.path.exists(COORDINATES_PATH):
@@ -247,104 +236,107 @@ if not os.path.exists(COORDINATES_PATH):
     st.code(COORDINATES_PATH)
 
 else:
-    coordinates = pd.read_csv(
-        COORDINATES_PATH,
-        dtype={"LSOA code": str}
-    )
-
-    required_geo = [
-        "LSOA code",
-        "Latitude",
-        "Longitude"
-    ]
-
-    missing_geo = [
-        col for col in required_geo
-        if col not in coordinates.columns
-    ]
-
-    if missing_geo:
-        st.error(f"Missing geographic columns: {missing_geo}")
-
-    else:
-        coordinates["LSOA code"] = (
-            coordinates["LSOA code"].astype(str).str.strip()
+    try:
+        coordinates = pd.read_csv(
+            COORDINATES_PATH,
+            dtype={"LSOA code": str}
         )
+    except Exception as e:
+        st.error(f"Could not read coordinate dataset: {e}")
+        coordinates = pd.DataFrame()
 
-        coordinates["Latitude"] = pd.to_numeric(
-            coordinates["Latitude"],
-            errors="coerce"
-        )
+    if not coordinates.empty:
+        required_geo = [
+            "LSOA code",
+            "Latitude",
+            "Longitude"
+        ]
 
-        coordinates["Longitude"] = pd.to_numeric(
-            coordinates["Longitude"],
-            errors="coerce"
-        )
+        missing_geo = [
+            col for col in required_geo
+            if col not in coordinates.columns
+        ]
 
-        area_coordinates = (
-            coordinates.dropna(
-                subset=["Latitude", "Longitude", "LSOA code"]
-            )
-            .groupby("LSOA code", as_index=False)
-            .agg({
-                "Latitude": "mean",
-                "Longitude": "mean"
-            })
-        )
-
-        map_data = results.merge(
-            area_coordinates,
-            on="LSOA code",
-            how="inner"
-        )
-
-        map_data = map_data.dropna(
-            subset=["Latitude", "Longitude"]
-        )
-
-        if len(map_data) > 0:
-            fig_map = px.scatter_map(
-                map_data,
-                lat="Latitude",
-                lon="Longitude",
-                color="Predicted_Crime_Count",
-                size="Predicted_Crime_Count",
-                hover_name="LSOA name",
-                hover_data={
-                    "Predicted_Crime_Count": True,
-                    "Actual_Crime_Count": True,
-                    "Difference": True,
-                    "Latitude": False,
-                    "Longitude": False
-                },
-                color_continuous_scale="Reds",
-                zoom=5,
-                height=700,
-                title="Predicted Crime Across England and Wales"
-            )
-
-            fig_map.update_layout(
-                map_style="carto-darkmatter",
-                template="plotly_dark",
-                font=dict(color="white"),
-                margin={
-                    "r": 0,
-                    "t": 50,
-                    "l": 0,
-                    "b": 0
-                }
-            )
-
-            st.plotly_chart(
-                fig_map,
-                use_container_width=True
-            )
+        if missing_geo:
+            st.error(f"Missing geographic columns: {missing_geo}")
 
         else:
-            st.error(
-                "No matching LSOA codes were found between "
-                "the prediction and coordinate datasets."
+            coordinates["LSOA code"] = coordinates["LSOA code"].astype(str).str.strip()
+
+            coordinates["Latitude"] = pd.to_numeric(
+                coordinates["Latitude"],
+                errors="coerce"
             )
+
+            coordinates["Longitude"] = pd.to_numeric(
+                coordinates["Longitude"],
+                errors="coerce"
+            )
+
+            area_coordinates = (
+                coordinates.dropna(
+                    subset=["Latitude", "Longitude", "LSOA code"]
+                )
+                .groupby("LSOA code", as_index=False)
+                .agg({
+                    "Latitude": "mean",
+                    "Longitude": "mean"
+                })
+            )
+
+            map_data = results.merge(
+                area_coordinates,
+                on="LSOA code",
+                how="inner"
+            )
+
+            map_data = map_data.dropna(
+                subset=["Latitude", "Longitude"]
+            )
+
+            if len(map_data) > 0:
+                fig_map = px.scatter_map(
+                    map_data,
+                    lat="Latitude",
+                    lon="Longitude",
+                    color="Predicted_Crime_Count",
+                    size="Predicted_Crime_Count",
+                    hover_name="LSOA name",
+                    hover_data={
+                        "Predicted_Crime_Count": True,
+                        "Actual_Crime_Count": True,
+                        "Difference": True,
+                        "Latitude": False,
+                        "Longitude": False
+                    },
+                    color_continuous_scale="Reds",
+                    zoom=5,
+                    height=700,
+                    title="Predicted Crime Across England and Wales"
+                )
+
+                fig_map.update_layout(
+                    map_style="carto-darkmatter",
+                    template="plotly_dark",
+                    font=dict(color="white"),
+                    margin={
+                        "r": 0,
+                        "t": 50,
+                        "l": 0,
+                        "b": 0
+                    }
+                )
+
+                st.plotly_chart(
+                    fig_map,
+                    use_container_width=True
+                )
+
+            else:
+                st.error(
+                    "No matching LSOA codes were found between "
+                    "the prediction and coordinate datasets."
+                )
 
 st.divider()
 
@@ -358,3 +350,4 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
+
